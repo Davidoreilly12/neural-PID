@@ -2,14 +2,16 @@
 
 Neural amortisation of Partial Information Decomposition (PID) for rapid estimation of redundant, unique, and synergistic information between pairs of sources about a target variable.
 
-Two models are included:
+Three trained models cover four source sizes:
 
 | Model | Sources and target | `pid_mvn` varsizes | Module |
 |--------|--------|--------|--------|
 | Neural PID | two scalar sources, scalar target (3 × 3 matrix) | `[1, 1, 1]` | `neural_pid.py` |
 | Neural PID [2,2,1] | two 2-variable sources, scalar target (5 × 5 matrix) | `[2, 2, 1]` | `neural_pid_221.py` (see [Multivariate Sources](#multivariate-sources-neural-pid-221)) |
+| Neural PID [1,2,1] | scalar source, then 2-variable source, scalar target (4 × 4 matrix) | `[1, 2, 1]` | `neural_pid_121.py`, `NeuralPID121Estimator` (see [Mixed Sources](#mixed-sources-neural-pid-121-and-211)) |
+| Neural PID [2,1,1] | 2-variable source, then scalar source, scalar target (4 × 4 matrix) | `[2, 1, 1]` | `neural_pid_121.py`, `NeuralPID211Estimator` (same network as `[1, 2, 1]`) |
 
-The sections up to Example Usage describe the `[1, 1, 1]` model. The `[2, 2, 1]` model follows the same design.
+The sections up to Example Usage describe the `[1, 1, 1]` model. The other models follow the same design.
 
 ## Overview
 
@@ -338,6 +340,139 @@ Any 5 × 5 covariance ordered `[x1a, x1b, x2a, x2b, target]` works directly, wit
 
 ---
 
+## Mixed Sources: Neural PID [1,2,1] and [2,1,1]
+
+`neural_pid_121.py` amortises the Gaussian CCS PID for **one scalar source and one 2-variable source** with a scalar target: `pid_mvn` with `varsizes = [1, 2, 1]` or `[2, 1, 1]`. The design is the same as the other models, and the teacher is the corrected `Iccs_mvn` (see the [indexing bug](#indexing-bug-in-the-python-iccs_mvn-for-multivariate-sources)).
+
+### One network for both orders
+
+CCS redundancy is symmetric in the two sources: the local co-information dhx + dhy − dhxy and the sign rule that selects which samples count are both unchanged when the sources are swapped. So `[2, 1, 1]` is `[1, 2, 1]` with the sources swapped: R and S are the same, and U1 and U2 change places. One network is trained in `[1, 2, 1]` order, and two estimators share it:
+- `NeuralPID121Estimator` takes 4 × 4 matrices ordered `[x1, x2a, x2b, target]`.
+- `NeuralPID211Estimator` takes matrices ordered `[x1a, x1b, x2, target]`. It reorders them, runs the `[1, 2, 1]` model, and swaps U1/U2, their nulls and p-values, and I(X1;T)/I(X2;T) back. Atoms are always returned as [R, unique X1, unique X2, S] in **your** order.
+
+The swap was checked three ways:
+- The teacher gives identical R with the sources in either order on the same Monte Carlo draws (difference 2 × 10⁻¹⁵ bits).
+- It matches the corrected `pid_mvn` run directly with `varsizes = [2, 1, 1]`.
+- The two estimators agree exactly (difference 0) on swapped inputs.
+
+### Canonical input
+
+The scalar source x is standardised, and its sign is chosen so that ρ1 = corr(x, T) ≥ 0. The 2-variable source y is whitened and rotated so that its target-correlation vector is (ρ2, 0), and its second axis is reflected so that b1 ≥ 0. A 4 × 4 matrix then reduces to 4 numbers [ρ1, ρ2, b0, b1], where b = corr(x, whitened y). The closed forms are:
+- I(Xₖ;T) = −½log₂(1 − ρₖ²);
+- I(X1,X2;T) = −½log₂(1 − R²), with R² = ρ2² + (ρ1 − b0ρ2)² / (1 − |b|²).
+
+The network inputs are the direction of (ρ1, ρ2), the strength √(ρ1² + ρ2²), 2R² − 1, b0, b1 and |b|. The sources differ in size, so the network has no source-swap averaging.
+
+### Significance
+
+The atom-specific nulls are the same as for the other models, with these dimensions:
+- **U2 (testing y given x):** |g|² ~ Beta(1, (N − 4)/2), with g a uniformly oriented 2-vector.
+- **U1 (testing x given y):** g² ~ Beta(½, (N − 4)/2), with a random sign.
+- **R:** Wishart bootstrap of the 4 × 4 matrix with one source's target correlation set to 0.
+- **Global null:** R² ~ Beta(3/2, (N − 4)/2).
+
+### Training
+
+- **Teacher:** the corrected `Iccs_mvn` with 200,000 Monte Carlo samples. The fast canonical teacher equals the general-covariance path on the same draws to 3 × 10⁻¹⁵ bits.
+- **Data:** 100,000 / 10,000 / 10,000 matrices (train / validation / test), with the same mix as `[2, 2, 1]`:
+  - 30% random 4 × 4 matrices (half C-vine with partial correlations uniform in ±0.99, half A·Aᵀ);
+  - 50% weak targets, with strength log-uniform from 10⁻³ and |b| often near 1;
+  - 20% computed from simulated data with N = 20 to 20,000: a three-channel EMG simulator (signal correlations uniform in ±0.99, C-vine noise correlations), and Gaussian data with binary (1–50% prevalence) or continuous targets.
+- **Network, loss and optimiser:** as for `[2, 2, 1]`: 4 × 128 GELU MLP in float64, weighted MSE on ρ, AdamW with a cosine schedule, 300 epochs.
+
+`train_neural_pid_121.py` reproduces the model. It imports the canonical form, closed forms, nulls and estimators from `neural_pid_121.py`, so training and inference use the same code.
+
+### Test performance
+
+Mean absolute error (bits) on the 10,000 held-out matrices, binned by the larger source–target correlation:
+
+| max ρ | n | Mean I(X1,X2;T) | Teacher SE | R | U1 | U2 | S |
+|--------|------:|--------|--------|--------|--------|--------|--------|
+| (0, 0.01] | 1,994 | 1.78 × 10⁻³ | 2.18 × 10⁻⁶ | 1.70 × 10⁻⁶ | 9.13 × 10⁻⁷ | 9.50 × 10⁻⁷ | 9.05 × 10⁻⁷ |
+| (0.01, 0.05] | 1,940 | 1.73 × 10⁻² | 1.74 × 10⁻⁵ | 1.78 × 10⁻⁵ | 9.89 × 10⁻⁶ | 1.28 × 10⁻⁵ | 8.13 × 10⁻⁶ |
+| (0.05, 0.1] | 928 | 2.60 × 10⁻² | 5.49 × 10⁻⁵ | 4.97 × 10⁻⁵ | 3.39 × 10⁻⁵ | 4.10 × 10⁻⁵ | 2.53 × 10⁻⁵ |
+| (0.1, 0.2] | 919 | 5.72 × 10⁻² | 1.07 × 10⁻⁴ | 1.02 × 10⁻⁴ | 6.98 × 10⁻⁵ | 8.89 × 10⁻⁵ | 5.63 × 10⁻⁵ |
+| (0.2, 0.3] | 612 | 1.13 × 10⁻¹ | 1.86 × 10⁻⁴ | 1.96 × 10⁻⁴ | 1.35 × 10⁻⁴ | 1.62 × 10⁻⁴ | 1.02 × 10⁻⁴ |
+| (0.3, 0.5] | 1,027 | 3.06 × 10⁻¹ | 3.18 × 10⁻⁴ | 3.80 × 10⁻⁴ | 2.69 × 10⁻⁴ | 3.43 × 10⁻⁴ | 2.33 × 10⁻⁴ |
+| (0.5, 1.0] | 2,580 | 1.22 | 8.14 × 10⁻⁴ | 3.16 × 10⁻³ | 2.18 × 10⁻³ | 2.97 × 10⁻³ | 1.99 × 10⁻³ |
+
+- **Up to ρ = 0.5**, the error is at the level of the teacher's own Monte Carlo noise.
+- **Strong targets (ρ > 0.5)** have the largest errors, about 0.3% of the joint mutual information on average. The RMSE of R beyond the teacher's noise is 0.014 bits.
+- **Weak targets** (max ρ ≤ 0.3, 133 matrices), raw redundancy against a 2-million-sample reference:
+  - one exact run with 100,000 samples: MAE 4.5 × 10⁻⁵ bits, median error 0.5% of I(X1,X2;T);
+  - the network: MAE 1.4 × 10⁻⁴ bits, median error 0.2% of I(X1,X2;T).
+
+  The network is more accurate for the typical matrix, but the exact run has a lower mean error.
+- **Corrected `pid_mvn` cross-check** (mean of 3 runs, 8 random matrices per order): the largest difference is 1.8 × 10⁻³ bits for `[1, 2, 1]` and 1.3 × 10⁻³ bits for `[2, 1, 1]`. The run-to-run SD of `pid_mvn` itself is up to 1.3 × 10⁻³ bits.
+- **Consistency with the `[2, 2, 1]` model:** adding an independent variable to the scalar source leaves CCS redundancy exactly unchanged. So the `[2, 2, 1]` model applied to the padded 5 × 5 matrix estimates the same quantity. On 300 random matrices, compared with a 1-million-sample reference:
+
+  | Model | MAE (bits) | Median error / I(X1,X2;T) |
+  |--------|--------|--------|
+  | `[1, 2, 1]` model | 3.1 × 10⁻³ | 0.15% |
+  | `[2, 2, 1]` model on the padded matrix | 3.3 × 10⁻³ | 0.33% |
+
+  The two models agree to 2.5 × 10⁻³ bits on average, and by at most 0.16 bits.
+- **Invariance:** atoms change by at most 8 × 10⁻¹³ bits under random invertible linear maps within each source.
+
+### Null calibration
+
+Fraction of datasets with p < 0.05, from 300 simulated datasets per cell (atom null / global null). Each range covers N ∈ {100, 1000} × target ∈ {continuous, binary p = 0.5}. The latent target is t = a·X1[:,0] + b·X2[:,0] + noise. In the noisy-copy scenario, X2's first variable is a noisy copy of X1's first variable.
+
+| Scenario | Atom | True value | `[1,2,1]` atom null | `[1,2,1]` global null | `[2,1,1]` atom null | `[2,1,1]` global null |
+|--------|--------|--------|--------|--------|--------|--------|
+| X1 informative, X2 independent | R | 0 | **0.01–0.04** | 0.40–0.96 | **0.01–0.03** | 0.22–0.71 |
+| | U2 | 0 | 0.04–0.05 | 0.00–0.02 | 0.02–0.03 | 0.00–0.02 |
+| | S | 0 | **0.03–0.06** | 0.46–0.60 | **0.03–0.04** | 0.20–0.29 |
+| | U1 | > 0 | 0.75–1.00 | 0.73–1.00 | 0.64–1.00 | 0.63–1.00 |
+| X2 a noisy copy of X1, T from X1 only | U2 | 0 | 0.02–0.06 | 0.00–0.05 | 0.01–0.08 | 0.00–0.09 |
+| | S | 0 | 0.04–0.05 | 0.07–0.27 | 0.02–0.03 | 0.04–0.09 |
+| | R | > 0 | 0.65–1.00 | 0.69–1.00 | 0.62–1.00 | 0.68–1.00 |
+| All independent | R, S | 0 | 0.00–0.01 | 0.04–0.07 | 0.00–0.01 | 0.04–0.08 |
+| | U1, U2 | 0 | 0.04–0.08 | 0.03–0.07 | 0.02–0.06 | 0.02–0.07 |
+| X1, X2 independent, T from both | U1, U2 | > 0 | 0.63–1.00 | 0.49–1.00 | 0.58–1.00 | 0.39–1.00 |
+
+The sampling SD for 300 datasets is about 0.013, so the few rates of 0.08 are within what is expected for a nominal 0.05. `null_calibration_121.py 121` (or `211`) reproduces the table.
+
+With independent targets, I also tested the global null alone over 27 conditions: N ∈ {30, 300, 3000}; independent, within-source-correlated and mixed sources; Gaussian and binary targets. The mean false-positive rates were 0.045 for R, 0.050 for U1, 0.048 for U2, 0.049 for S and 0.050 for I(X1,X2;T), all within 0.013–0.080. Full results are in `neural_pid_121_output/evaluation.json`.
+
+### Speed
+
+Per source pair, on a 20-thread desktop CPU, with NumPy inference:
+
+| Method | Time |
+|--------|--------|
+| Exact PID (corrected `pid_mvn`, 100,000 MC samples) | 279 ms |
+| Neural PID [1,2,1], one `predict_from_covariance` call | 0.14 ms |
+| Neural PID [1,2,1], `predict_batch` | 6 µs |
+| Neural PID [1,2,1], `predict_batch` with 1,000-draw global null | 3.7 ms |
+| Neural PID [1,2,1], `predict_batch` with 1,000-draw atom-specific nulls (default) | 16 ms |
+
+`[2, 1, 1]` adds only a reordering.
+
+### Usage
+
+```python
+from neural_pid_121 import NeuralPID121Estimator, NeuralPID211Estimator, correlation_from_data
+
+# [1,2,1]: x1 (N,) or (N, 1), X2 (N, 2)
+est = NeuralPID121Estimator.load("neural_pid_121_output", n_null=1000)
+C = correlation_from_data(x1, X2, y, target="binary")     # 4 x 4, order [x1, x2a, x2b, target]
+res = est.predict_from_covariance(C, n_samples=len(y))
+res["atoms"], res["p_values"], res["jmi"]
+
+# [2,1,1]: X1 (N, 2), x2 (N,) or (N, 1)
+est = NeuralPID211Estimator.load("neural_pid_121_output", n_null=1000)
+C = correlation_from_data(X1, x2, y, target="binary")     # 4 x 4, order [x1a, x1b, x2, target]
+res = est.predict_from_covariance(C, n_samples=len(y))
+
+# Many pairs: stack (k, 4, 4) covariance or correlation matrices
+res = est.predict_batch(Cs, n_samples=n_eff)
+```
+
+Any 4 × 4 covariance in the estimator's order works directly, with no need to standardise it first. `res["canonical"]` returns [ρ1, ρ2, b0, b1] in the `[1, 2, 1]` parameterisation, so for `[2, 1, 1]` ρ1 belongs to the scalar source. See `example_121.py` for a runnable script.
+
+---
+
 ## Changes from the Previous Model
 
 - **Near-zero floor removed.** The previous network output all four atoms directly through a softplus. It could not reach zero, which left a positive floor of about 0.002 bits on redundancy and synergy for weak targets. Atoms are now built from the exact mutual-information terms and are exactly zero when there is no information.
@@ -365,16 +500,23 @@ Any 5 × 5 covariance ordered `[x1a, x1b, x2a, x2b, target]` works directly, wit
 | `neural_pid_221.py` | `[2, 2, 1]` inference: `NeuralPID221Estimator`, `correlation_from_data` (NumPy/SciPy only) |
 | `example_221.py` | Runnable `[2, 2, 1]` examples |
 | `train_neural_pid_221.py` | `[2, 2, 1]` data generation, training and evaluation |
-| `iccs_mvn_fixed.py` | `pid_mvn` port with the multivariate indexing fix (the `[2, 2, 1]` teacher's reference) |
+| `iccs_mvn_fixed.py` | `pid_mvn` port with the multivariate indexing fix (the reference for the multivariate teachers) |
 | `neural_pid_221_output/redundancy_net_221.npz` | `[2, 2, 1]` weights (NumPy); `redundancy_net_221.pt` is the same weights for PyTorch |
 | `neural_pid_221_output/model_metadata.json`, `evaluation.json`, `training_history.npy` | `[2, 2, 1]` model description, test results, loss history |
 | `neural_pid_221_output/{train,validation,test}.npz` | `[2, 2, 1]` training data: ρ1, ρ2, B₀₀, B₀₁, B₁₀, B₁₁, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator |
+| `neural_pid_121.py` | `[1, 2, 1]` and `[2, 1, 1]` inference: `NeuralPID121Estimator`, `NeuralPID211Estimator`, `correlation_from_data` (NumPy/SciPy only) |
+| `example_121.py` | Runnable `[1, 2, 1]` and `[2, 1, 1]` examples |
+| `train_neural_pid_121.py` | `[1, 2, 1]` data generation, training and evaluation |
+| `null_calibration_121.py` | Atom-null calibration for `[1, 2, 1]` or `[2, 1, 1]` |
+| `neural_pid_121_output/redundancy_net_121.npz` | `[1, 2, 1]` / `[2, 1, 1]` weights (NumPy); `redundancy_net_121.pt` is the same weights for PyTorch |
+| `neural_pid_121_output/model_metadata.json`, `evaluation.json`, `training_history.npy` | Model description, test results, loss history |
+| `neural_pid_121_output/{train,validation,test}.npz` | Training data: ρ1, ρ2, b0, b1, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator |
 
 ---
 
 ## Limitations
 
-- Two sources and a scalar target only, with source sizes of either `[1, 1, 1]` or `[2, 2, 1]`. Other sizes need the exact estimator (`iccs_mvn_fixed.py` for multivariate sources).
+- Two sources and a scalar target only, with source sizes `[1, 1, 1]`, `[2, 2, 1]`, `[1, 2, 1]` or `[2, 1, 1]`. Other sizes need the exact estimator (`iccs_mvn_fixed.py` for multivariate sources).
 - Gaussian (copula) PID: dependence beyond what the copula correlation captures is not measured, and binary targets are approximated as Gaussian.
 - The nulls assume exchangeable samples. Use an effective sample size for autocorrelated data. The nulls for U1, U2, S and R are exact or parametric for Gaussian data, and approximate for binary targets.
 - Atom values are plug-in estimates and are biased upward at small N. No bias correction is applied.
