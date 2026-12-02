@@ -81,6 +81,8 @@ A conditional-independence null would be wrong for R. When X2 is a noisy copy of
 
 For each input, the estimator draws `n_null` (default 1,000) null correlation matrices for each hypothesis and passes them through the same network. It returns empirical p-values: \(p = (1 + \#\{\text{null} \ge \text{observed}\}) / (n_{\text{null}} + 1)\). There is no Gaussian assumption about the null, which is strongly skewed for non-negative atoms.
 
+**The null draws are Monte Carlo.** The p-values, `null_mu` and `null_sigma` are therefore estimates that vary with the random seed; the atoms themselves are deterministic. With the default 1,000 draws, the standard error of a single-null p-value near 0.05 is about 0.007, so borderline atoms can cross a fixed threshold between runs. The estimator has one random generator (`seed=0` by default), which advances with every call, so results also depend on the order and batching of calls. For reproducible p-values, load the estimator with a fixed seed and repeat the same calls in the same order. Increase `n_null` when applying a hard significance cutoff, such as in feature selection. This applies to all the estimators ([1,1,1], [2,2,1], [1,2,1] and [2,1,1]).
+
 `null="global"` gives the previous behaviour: every atom is tested against "T unrelated to both sources".
 
 `n_samples` should be the **effective** number of independent samples. For autocorrelated data (time series, sleep epochs) the raw sample count gives p-values that are too small.
