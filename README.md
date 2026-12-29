@@ -6,7 +6,7 @@ Four trained models cover six source and target sizes:
 
 | Model | Sources and target | `pid_mvn` varsizes | Module |
 |--------|--------|--------|--------|
-| Neural PID | two scalar sources, scalar target (3 × 3 matrix) | `[1, 1, 1]` | `neural_pid.py` |
+| Neural PID [1,1,1] | two scalar sources, scalar target (3 × 3 matrix) | `[1, 1, 1]` | `neural_pid.py` |
 | Neural PID [2,2,1] | two 2-variable sources, scalar target (5 × 5 matrix) | `[2, 2, 1]` | `neural_pid_221.py` (see [Multivariate Sources](#multivariate-sources-neural-pid-221)) |
 | Neural PID [1,2,1] | scalar source, then 2-variable source, scalar target (4 × 4 matrix) | `[1, 2, 1]` | `neural_pid_121.py`, `NeuralPID121Estimator` (see [Mixed Sources](#mixed-sources-neural-pid-121-and-211)) |
 | Neural PID [2,1,1] | 2-variable source, then scalar source, scalar target (4 × 4 matrix) | `[2, 1, 1]` | `neural_pid_121.py`, `NeuralPID211Estimator` (same network as `[1, 2, 1]`) |
@@ -85,7 +85,7 @@ For each input, the estimator draws `n_null` (default 1,000) null correlation ma
 
 **The null draws are Monte Carlo.** The p-values, `null_mu` and `null_sigma` are therefore estimates that vary with the random seed; the atoms themselves are deterministic. With the default 1,000 draws, the standard error of a single-null p-value near 0.05 is about 0.007, so borderline atoms can cross a fixed threshold between runs. The estimator has one random generator (`seed=0` by default), which advances with every call, so results also depend on the order and batching of calls. For reproducible p-values, load the estimator with a fixed seed and repeat the same calls in the same order. Increase `n_null` when applying a hard significance cutoff, such as in feature selection. This applies to all the estimators ([1,1,1], [2,2,1], [1,2,1] and [2,1,1]).
 
-`null="global"` gives the previous behaviour: every atom is tested against "T unrelated to both sources".
+`null="global"` tests every atom against "T unrelated to both sources".
 
 `n_samples` should be the **effective** number of independent samples. For autocorrelated data (time series, sleep epochs) the raw sample count gives p-values that are too small.
 
@@ -237,7 +237,7 @@ The Python port of `Iccs_mvn` fills covariance blocks with `Cfull[idx, idx]`. Wi
 
 For multivariate sources, this drops the within-source covariance from I(X1;T), I(X2;T) and the redundancy terms, along with some cross-source terms. On random 5 × 5 matrices the atoms were wrong by up to ~0.3 bits, and some matrices failed with "not positive definite". For `[1, 1, 1]`, every index array has length 1, so the bug has no effect there.
 
-`iccs_mvn_fixed.py` is the port with every block filled using `np.ix_`. The `[2, 2, 1]` network is trained on this corrected version. Any earlier `[2, 2, 1]` results from the unfixed port should be recomputed.
+`iccs_mvn_fixed.py` is the port with every block filled using `np.ix_`. The `[2, 2, 1]` network is trained on this corrected version. Results from the unfixed port are not reliable for multivariate sources.
 
 ### Canonical input
 
@@ -560,17 +560,6 @@ res["atoms"], res["p_values"], res["jmi"]
 ```
 
 See `example_212.py` for a runnable script.
-
----
-
-## Changes from the Previous Model
-
-- **Near-zero floor removed.** The previous network output all four atoms directly through a softplus. It could not reach zero, which left a positive floor of about 0.002 bits on redundancy and synergy for weak targets. Atoms are now built from the exact mutual-information terms and are exactly zero when there is no information.
-- **Null heads replaced.** The previous Gaussian null-mean and null-SD heads collapsed during training to a constant mean and near-zero SD, so the p-values were unusable. They are replaced by Monte Carlo nulls passed through the same network.
-- **Atom-specific nulls.** Each atom is now tested against a null under which it is zero (see Significance Testing). Under the global null, redundancy and synergy were often called significant when only one source was informative. The network is unchanged.
-- **Binary target no longer copula-normalised** (see Preprocessing).
-- **`1/√N` no longer a network input.** The PID of a correlation matrix does not depend on N; N enters only through the null.
-- **Teacher clipping bias removed.** The teacher now stores redundancy before `forcenn` clipping, which removes an upward bias for weak, noisy targets.
 
 ---
 
