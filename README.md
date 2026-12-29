@@ -2,7 +2,7 @@
 
 Neural amortisation of Partial Information Decomposition (PID) for rapid estimation of redundant, unique, and synergistic information between pairs of sources about a target variable.
 
-Three trained models cover four source sizes:
+Four trained models cover six source and target sizes:
 
 | Model | Sources and target | `pid_mvn` varsizes | Module |
 |--------|--------|--------|--------|
@@ -10,6 +10,8 @@ Three trained models cover four source sizes:
 | Neural PID [2,2,1] | two 2-variable sources, scalar target (5 × 5 matrix) | `[2, 2, 1]` | `neural_pid_221.py` (see [Multivariate Sources](#multivariate-sources-neural-pid-221)) |
 | Neural PID [1,2,1] | scalar source, then 2-variable source, scalar target (4 × 4 matrix) | `[1, 2, 1]` | `neural_pid_121.py`, `NeuralPID121Estimator` (see [Mixed Sources](#mixed-sources-neural-pid-121-and-211)) |
 | Neural PID [2,1,1] | 2-variable source, then scalar source, scalar target (4 × 4 matrix) | `[2, 1, 1]` | `neural_pid_121.py`, `NeuralPID211Estimator` (same network as `[1, 2, 1]`) |
+| Neural PID [2,1,2] | 2-variable source, then scalar source, 2-variable target (5 × 5 matrix) | `[2, 1, 2]` | `neural_pid_212.py`, `NeuralPID212Estimator` (see [Two-Variable Target](#two-variable-target-neural-pid-212-and-122)) |
+| Neural PID [1,2,2] | scalar source, then 2-variable source, 2-variable target (5 × 5 matrix) | `[1, 2, 2]` | `neural_pid_212.py`, `NeuralPID122Estimator` (same network as `[2, 1, 2]`) |
 
 The sections up to Example Usage describe the `[1, 1, 1]` model. The other models follow the same design.
 
@@ -475,6 +477,92 @@ Any 4 × 4 covariance in the estimator's order works directly, with no need to s
 
 ---
 
+## Two-Variable Target: Neural PID [2,1,2] and [1,2,2]
+
+`neural_pid_212.py` amortises the Gaussian CCS PID for **one 2-variable source, one scalar source and a 2-variable target**. It is the companion of the `[2, 2, 1]` model. For two 2-variable nodes A and B and a scalar T, `[2, 2, 1]` gives the PID with T as the target. This model gives the PIDs with A or B as the target. All three are needed to split redundancy into source and non-source redundancy as in Pica et al. (Ref. 5).
+
+One network serves both source orders, because CCS redundancy is symmetric in the sources:
+- `NeuralPID212Estimator` takes 5 × 5 matrices ordered `[x1a, x1b, x2, ya, yb]`.
+- `NeuralPID122Estimator` takes matrices ordered `[x1, x2a, x2b, ya, yb]`. It returns the same R and S, with U1 and U2 in your order.
+
+**Raw CCS redundancy can exceed the information in a single source.** This happens most with a 2-variable target: in 55% of the test cases, raw R is more than 2% above the smaller of I(X1;Y) and I(X2;Y). It is a property of CCS, not of the network. `atoms_raw` then has a negative unique atom, and `forcenn=True` clips the atoms.
+
+### Design
+
+- **Input:** the six canonical numbers of the `[2, 2, 1]` model, with the 2-variable target in the place of its first source.
+- **Closed forms:** I(X1;Y), I(X2;Y) and I(X1,X2;Y).
+- **Output:** raw R / √(u·v), where u = I(X1;Y) + I(X1;Y|X2) and v = I(X2;Y) + I(X2;Y|X1). The other models use R / I(X1,X2;T). Here the joint information is often almost entirely from the 2-variable source, which would leave R as a tiny fraction.
+
+### Training
+
+- **Coverage of signal and noise correlations:** in whitened coordinates a system is three free pairs of numbers: the canonical correlations of X1 with Y, the correlations of x2 with Y (signal), and the partial correlations of x2 with X1 given Y (noise). `spanning_cases` in `teacher_212.py` draws them independently, in every direction, with strengths up to 0.99 (half uniform, half log-uniform from 0.001).
+- **Data:** 350,000 / 25,000 / 25,000 matrices (train / validation / test):
+  - 200,000 / 10,000 / 10,000 spanning cases;
+  - 100,000 / 10,000 / 10,000 matrices of the `[2, 2, 1]` data, with either 2-variable node as the target;
+  - 50,000 / 5,000 / 5,000 cases with a weak scalar source.
+- **Teacher:** the `Iccs_mvn` estimator averaged over 131,072 scrambled Sobol points instead of random draws.
+- **Network, loss and optimiser:** as for `[2, 2, 1]`: 4 × 128 GELU MLP in float64, AdamW with a cosine schedule, gradient clipping, 300 epochs. The loss weights are constant, because the Sobol teacher's error is far below the 0.05 floor in those weights.
+
+### Test performance
+
+Raw redundancy on the 25,000 held-out matrices (bits), binned by the larger canonical correlation of the scalar source with Y or X1:
+
+| max ρ | n | Mean I(X1,X2;Y) | Mean \|R\| | Mean absolute error | RMSE |
+|--------|------:|--------|--------|--------|--------|
+| (0,0.01] | 2,663 | 1.8 | 3.38 × 10⁻³ | 2.68 × 10⁻⁴ | 1.44 × 10⁻³ |
+| (0.01,0.05] | 3,802 | 1.05 | 6.56 × 10⁻³ | 3.34 × 10⁻⁴ | 2.14 × 10⁻³ |
+| (0.05,0.1] | 2,337 | 0.817 | 9.40 × 10⁻³ | 2.47 × 10⁻⁴ | 1.18 × 10⁻³ |
+| (0.1,0.2] | 2,825 | 0.711 | 0.0144 | 2.47 × 10⁻⁴ | 9.84 × 10⁻⁴ |
+| (0.2,0.3] | 2,060 | 0.696 | 0.0225 | 3.17 × 10⁻⁴ | 1.50 × 10⁻³ |
+| (0.3,0.5] | 3,747 | 0.752 | 0.0347 | 4.43 × 10⁻⁴ | 1.22 × 10⁻³ |
+| (0.5,1] | 7,566 | 1.43 | 0.123 | 1.79 × 10⁻³ | 4.88 × 10⁻³ |
+
+Errors are largest with strong signal or noise correlations. Mean absolute error as a percentage of the mean I(X1,X2;Y), by signal strength (scalar source with Y) and noise strength (x2 with X1 given Y):
+
+| signal \ noise | 0–0.05 | 0.05–0.2 | 0.2–0.4 | 0.4–0.6 | 0.6–0.8 | 0.8–0.95 | 0.95–1 |
+|--------|--------|--------|--------|--------|--------|--------|--------|
+| 0–0.05 | 0.0031 | 0.017 | 0.051 | 0.074 | 0.087 | 0.1 | 0.18 |
+| 0.05–0.2 | 0.012 | 0.018 | 0.033 | 0.057 | 0.073 | 0.1 | 0.14 |
+| 0.2–0.4 | 0.028 | 0.041 | 0.043 | 0.069 | 0.078 | 0.098 | 0.14 |
+| 0.4–0.6 | 0.034 | 0.06 | 0.065 | 0.078 | 0.081 | 0.1 | 0.12 |
+| 0.6–0.8 | 0.043 | 0.069 | 0.078 | 0.099 | 0.11 | 0.11 | 0.15 |
+| 0.8–0.95 | 0.059 | 0.067 | 0.12 | 0.13 | 0.17 | 0.18 | 0.24 |
+| 0.95–1 | 0.072 | 0.1 | 0.21 | 0.2 | 0.3 | 0.27 | 0.23 |
+
+- **Weak cases** (max ρ ≤ 0.3, 60 matrices) against a 1-million-point reference: mean error 2.55 × 10⁻⁴ bits for the network, 2.83 × 10⁻⁵ for the teacher and 9.81 × 10⁻⁵ for one run with 100,000 random points. The network is therefore less accurate than one exact run for weak cases, but far faster.
+- **Corrected `pid_mvn` cross-check** (8 random matrices, mean of 3 runs): the largest difference is 4.53 × 10⁻³ bits for `[2, 1, 2]` and 3.84 × 10⁻³ for `[1, 2, 2]`. The run-to-run SD of `pid_mvn` is up to 4.31 × 10⁻³.
+- **Source order:** the two estimators differ by 0 bits.
+- **Invariance:** atoms change by at most 7.72 × 10⁻¹⁴ bits under invertible linear maps within each variable.
+- **Speed:** 19 µs per pair with `predict_batch`, without nulls.
+
+### Significance
+
+Each atom is tested against a null under which it is zero, as in the other models. All four nulls are parametric (Wishart) bootstraps. Fraction of datasets with p < 0.05, from 300 simulated datasets with N = 1000 and Gaussian variables:
+
+| Scenario | R | U1 | U2 | S |
+|--------|--------|--------|--------|--------|
+| none | 0.00 | 0.07 | 0.06 | 0.00 |
+| X1 only | 0.03 | 1.00 | 0.03 | 0.05 |
+| x2 a noisy copy of X1 | 1.00 | 1.00 | 0.00 | 0.01 |
+| both, independent | 0.02 | 1.00 | 1.00 | 0.16 |
+
+In `both, independent`, X1 drives one target variable and x2 the other, so the true synergy is 0, yet it is called significant in 16% of datasets. The synergy null assumes that one source adds nothing given the other, which is not the case here. With a 2-variable target, treat a synergy p-value with care when both unique atoms are significant. Other sample sizes and binary sources have not been calibrated.
+
+### Usage
+
+```python
+from neural_pid_212 import NeuralPID212Estimator, NeuralPID122Estimator, correlation_from_data
+
+est = NeuralPID212Estimator.load("neural_pid_212_output", n_null=1000)
+C = correlation_from_data(X1, x2, Y, binary_source=True)   # X1 (N, 2), x2 (N,), Y (N, 2)
+res = est.predict_from_covariance(C, n_samples=len(Y))
+res["atoms"], res["p_values"], res["jmi"]
+```
+
+See `example_212.py` for a runnable script.
+
+---
+
 ## Changes from the Previous Model
 
 - **Near-zero floor removed.** The previous network output all four atoms directly through a softplus. It could not reach zero, which left a positive floor of about 0.002 bits on redundancy and synergy for weak targets. Atoms are now built from the exact mutual-information terms and are exactly zero when there is no information.
@@ -513,12 +601,16 @@ Any 4 × 4 covariance in the estimator's order works directly, with no need to s
 | `neural_pid_121_output/redundancy_net_121.npz` | `[1, 2, 1]` / `[2, 1, 1]` weights (NumPy); `redundancy_net_121.pt` is the same weights for PyTorch |
 | `neural_pid_121_output/model_metadata.json`, `evaluation.json`, `training_history.npy` | Model description, test results, loss history |
 | `neural_pid_121_output/{train,validation,test}.npz` | Training data: ρ1, ρ2, b0, b1, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator |
+| `neural_pid_212.py` | `[2, 1, 2]` and `[1, 2, 2]` inference: `NeuralPID212Estimator`, `NeuralPID122Estimator`, `correlation_from_data` (also needs `neural_pid_221.py`) |
+| `example_212.py`, `evaluate_212.py` | Runnable examples; all `[2, 1, 2]` tests above |
+| `teacher_212.py`, `train_neural_pid_212.py` | `[2, 1, 2]` teacher and case generation (needs numba and joblib); training |
+| `neural_pid_212_output/` | Weights (`redundancy_net_212.npz` for NumPy, `redundancy_net_212.pt` for PyTorch), model description, test results, loss history, and `{train,validation,test}.npz`: ρ_Y, ρ_1, B₀₀, B₀₁, B₁₀, B₁₁, teacher redundancy |
 
 ---
 
 ## Limitations
 
-- Two sources and a scalar target only, with source sizes `[1, 1, 1]`, `[2, 2, 1]`, `[1, 2, 1]` or `[2, 1, 1]`. Other sizes need the exact estimator (`iccs_mvn_fixed.py` for multivariate sources).
+- Two sources only, with sizes `[1, 1, 1]`, `[2, 2, 1]`, `[1, 2, 1]`, `[2, 1, 1]`, `[2, 1, 2]` or `[1, 2, 2]`. Other sizes need the exact estimator (`iccs_mvn_fixed.py` for multivariate sources).
 - Gaussian (copula) PID: dependence beyond what the copula correlation captures is not measured, and binary targets are approximated as Gaussian.
 - The nulls assume exchangeable samples. Use an effective sample size for autocorrelated data. The nulls for U1, U2, S and R are exact or parametric for Gaussian data, and approximate for binary targets.
 - Atom values are plug-in estimates and are biased upward at small N. No bias correction is applied.
@@ -556,3 +648,5 @@ pip install "gcmi @ git+https://github.com/robince/gcmi.git#subdirectory=python"
 3. O’Reilly, D., Shaw, W., Hilt, P., de Castro Aguiar, R., Astill, SL., Delis, I. *Quantifying the diverse contributions of hierarchical muscle interactions to motor function*. Iscience. 2025 Jan 17;28(1).
 
 4. Williams, P. L., & Beer, R. D. (2010). *Nonnegative decomposition of multivariate information*. arXiv:1004.2515.
+
+5. Pica, G., Piasini, E., Chicharro, D., & Panzeri, S. (2017). *Invariant components of synergy, redundancy, and unique information among three variables*. Entropy, 19(9), 451.

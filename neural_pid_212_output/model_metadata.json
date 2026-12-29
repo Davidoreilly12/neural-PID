@@ -1,0 +1,28 @@
+{
+  "varsizes": [
+    [
+      2,
+      1,
+      2
+    ],
+    [
+      1,
+      2,
+      2
+    ]
+  ],
+  "network_input": "pid_features(canonical), 10 numbers",
+  "canonical": "[2,2,1] canonical form with the 2-variable target as its first source, X1 as its second and the scalar source as its target",
+  "network_output": "raw CCS redundancy / sqrt(u v), u = I(X1;Y)+I(X1;Y|X2), v = I(X2;Y)+I(X2;Y|X1)",
+  "teacher": "Iccs_mvn estimator with full covariance blocks, 131072 scrambled Sobol points",
+  "atoms": [
+    "redundancy",
+    "unique_source1",
+    "unique_source2",
+    "synergy"
+  ],
+  "null": "atom-specific Wishart bootstraps",
+  "hidden_dim": 128,
+  "n_hidden_layers": 4,
+  "precision": "float64"
+}
