@@ -49,6 +49,8 @@ try:
 except ImportError:
     iccs_mvn_fixed = None
 
+from spanning_data import spanning_rows
+
 # ============================================================
 # CONFIGURATION
 # ============================================================
@@ -327,6 +329,8 @@ def generate_dataset(name, n_examples, seed_offset):
         rate = (len(rows) - sum(sizes[:done])) / max(time.time() - t0, 1e-9)
         print(f"\r  {name}: {len(rows):,}/{n_examples:,} ({rate:,.1f}/s)", end="")
     print()
+    # Cases spanning all signal and noise correlations (spanning_data.py).
+    rows = np.concatenate([rows, spanning_rows("121", name)])
     np.savez_compressed(final, rows=rows)
     if partial.exists():
         partial.unlink()

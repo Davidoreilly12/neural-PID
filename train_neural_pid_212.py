@@ -25,7 +25,8 @@ def make_data(n_jobs):
     (OUT / "parts").mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(5)
     for name, weak, span, seed in DATA:
-        P = np.load(SRC / f"{name}.npz")["rows"][:, :6]
+        P = np.load(SRC / f"{name}.npz")["rows"]
+        P = P[P[:, -1] != 3, :6]        # without its own spanning cases (spanning_data.py)
         f = rng.random(len(P)) < .5
         P[f] = te.swap(P[f])
         P = np.concatenate([P, te.weak_cases(weak, rng), te.spanning_cases(span, np.random.default_rng(seed))])

@@ -51,6 +51,8 @@ except ImportError:
 
 LN2 = math.log(2.0)
 
+from spanning_data import spanning_rows
+
 # ============================================================
 # CONFIGURATION
 # ============================================================
@@ -491,6 +493,8 @@ def generate_dataset(name, n_examples, seed_offset):
         rate = (len(rows) - sum(sizes[:done])) / max(time.time() - t0, 1e-9)
         print(f"\r  {name}: {len(rows):,}/{n_examples:,} ({rate:,.1f}/s)", end="")
     print()
+    # Cases spanning all signal and noise correlations (spanning_data.py).
+    rows = np.concatenate([rows, spanning_rows("221", name)])
     np.savez_compressed(final, rows=rows)
     if partial.exists():
         partial.unlink()
@@ -872,7 +876,7 @@ def evaluate(est, test_rows, out_dir):
                         if y.min() == y.max():
                             y[0] = 1 - y[0]
                     Cs.append(correlation_from_data(X[:, :2], X[:, 2:], y, kind))
-                res = est.predict_batch(np.array(Cs), N, n_null=500)
+                res = est.predict_batch(np.array(Cs), N, n_null=500, null="global")
                 fpr = list((res["p_values"] < 0.05).mean(0)) + [float((res["p_jmi"] < 0.05).mean())]
                 label = tgt if prev is None else f"binary p={prev}"
                 print(f"{N:6d} {sname:>10} {label:>12}  " + " ".join(f"{v:6.3f}" for v in fpr))

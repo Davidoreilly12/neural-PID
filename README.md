@@ -95,14 +95,15 @@ The tests concern significance only. The atom values themselves are plug-in esti
 
 ## Training
 
-- **Teacher:** the exact CCS redundancy for each correlation matrix, computed with 200,000 Monte Carlo samples (`pid_mvn` uses 100,000). The raw value, before `forcenn` clipping, is stored together with its Monte Carlo standard error.
-- **Training data:** 100,000 / 10,000 / 10,000 correlation matrices (train / validation / test):
+- **Teacher:** the exact CCS redundancy for each correlation matrix, computed with 200,000 Monte Carlo samples (`pid_mvn` uses 100,000), or Sobol points for the spanning cases. The raw value, before `forcenn` clipping, is stored together with its Monte Carlo standard error.
+- **Training data:** 200,000 / 20,000 / 20,000 correlation matrices (train / validation / test). Half span all signal and noise correlations (see below). The other half are:
   - 30% uniform random correlation matrices.
   - 50% weak targets: target strength √(r₁ₜ² + r₂ₜ²) log-uniform from 10⁻³ to 1. Extra examples with near-collinear sources, and with one source almost unrelated to the target.
   - 20% computed from simulated data with N = 10 to 20,000:
     - The synthetic EMG simulator of Ref. 3 (Fig. 2) with its binary task target.
     - Gaussian data with binary targets at 1–50% prevalence.
     - Gaussian data with continuous targets.
+- **Spanning cases** (`spanning_data.py`): the signal correlations (each source with T) and the noise correlations (between the sources given T) are drawn independently, in every direction, with strengths up to 0.99 (half uniform, half log-uniform from 0.001). Their teacher is the same `Iccs_mvn` estimator, averaged over 131,072 scrambled Sobol points instead of random draws.
 - **Network inputs:** four features that don't depend on sign or source order: direction of (|r₁ₜ|, |r₂ₜ|), r₁₂ with signs aligned, target strength, and squared multiple correlation.
 - **Network:** 4 × 128 GELU MLP, averaged over source order, float64.
 - **Loss:** weighted MSE on ρ, with weights 1 / (teacher SE² + 0.05²).
@@ -116,19 +117,19 @@ The tests concern significance only. The atom values themselves are plug-in esti
 
 ### PID Atom Prediction Accuracy
 
-Mean absolute error (bits) on the 10,000 held-out matrices, binned by the strongest source–target correlation. "Teacher SE" is the Monte Carlo standard error of the exact value itself, so errors at that level can't be resolved further.
+Mean absolute error (bits) on the 20,000 held-out matrices, binned by the strongest source–target correlation. "Teacher SE" is the Monte Carlo standard error of the exact value itself, so errors at that level can't be resolved further. For the spanning cases it is half the difference between two sets of Sobol points.
 
 | max \|rₜ\| | n | Mean I(X1,X2;T) | Teacher SE | R | U1 | U2 | S |
 |--------|------:|--------|--------|--------|--------|--------|--------|
-| (0, 0.01] | 2,096 | 3.24 × 10⁻³ | 2.28 × 10⁻⁶ | 1.69 × 10⁻⁶ | 8.39 × 10⁻⁷ | 9.50 × 10⁻⁷ | 6.34 × 10⁻⁷ |
-| (0.01, 0.05] | 1,922 | 2.27 × 10⁻² | 1.69 × 10⁻⁵ | 1.53 × 10⁻⁵ | 1.02 × 10⁻⁵ | 9.13 × 10⁻⁶ | 5.95 × 10⁻⁶ |
-| (0.05, 0.1] | 913 | 4.41 × 10⁻² | 5.33 × 10⁻⁵ | 4.69 × 10⁻⁵ | 3.18 × 10⁻⁵ | 3.26 × 10⁻⁵ | 1.77 × 10⁻⁵ |
-| (0.1, 0.2] | 895 | 8.09 × 10⁻² | 1.13 × 10⁻⁴ | 9.11 × 10⁻⁵ | 5.95 × 10⁻⁵ | 6.48 × 10⁻⁵ | 3.33 × 10⁻⁵ |
-| (0.2, 0.3] | 603 | 1.57 × 10⁻¹ | 2.00 × 10⁻⁴ | 1.75 × 10⁻⁴ | 1.17 × 10⁻⁴ | 1.31 × 10⁻⁴ | 7.43 × 10⁻⁵ |
-| (0.3, 0.5] | 976 | 4.09 × 10⁻¹ | 3.27 × 10⁻⁴ | 3.59 × 10⁻⁴ | 2.80 × 10⁻⁴ | 2.76 × 10⁻⁴ | 1.98 × 10⁻⁴ |
-| (0.5, 1.0] | 2,595 | 1.61 | 7.68 × 10⁻⁴ | 3.26 × 10⁻³ | 2.79 × 10⁻³ | 2.68 × 10⁻³ | 2.21 × 10⁻³ |
+| (0, 0.01] | 2,398 | 2.84 × 10⁻³ | 2.02 × 10⁻⁶ | 1.47 × 10⁻⁶ | 7.00 × 10⁻⁷ | 7.93 × 10⁻⁷ | 6.15 × 10⁻⁷ |
+| (0.01, 0.05] | 2,626 | 1.71 × 10⁻² | 1.26 × 10⁻⁵ | 1.27 × 10⁻⁵ | 7.73 × 10⁻⁶ | 6.47 × 10⁻⁶ | 5.51 × 10⁻⁶ |
+| (0.05, 0.1] | 1,461 | 3.08 × 10⁻² | 3.45 × 10⁻⁵ | 3.06 × 10⁻⁵ | 1.91 × 10⁻⁵ | 2.24 × 10⁻⁵ | 1.10 × 10⁻⁵ |
+| (0.1, 0.2] | 1,693 | 5.96 × 10⁻² | 6.22 × 10⁻⁵ | 5.68 × 10⁻⁵ | 3.73 × 10⁻⁵ | 4.16 × 10⁻⁵ | 2.22 × 10⁻⁵ |
+| (0.2, 0.3] | 1,431 | 1.19 × 10⁻¹ | 9.14 × 10⁻⁵ | 9.32 × 10⁻⁵ | 6.39 × 10⁻⁵ | 7.07 × 10⁻⁵ | 4.20 × 10⁻⁵ |
+| (0.3, 0.5] | 2,740 | 2.84 × 10⁻¹ | 1.35 × 10⁻⁴ | 1.84 × 10⁻⁴ | 1.41 × 10⁻⁴ | 1.37 × 10⁻⁴ | 9.43 × 10⁻⁵ |
+| (0.5, 1.0] | 7,651 | 1.21 | 3.09 × 10⁻⁴ | 1.54 × 10⁻³ | 1.21 × 10⁻³ | 1.21 × 10⁻³ | 8.83 × 10⁻⁴ |
 
-Up to |rₜ| = 0.5, the error is about the same as the teacher's own Monte Carlo noise. In the weakest bin it is below 0.1% of the joint mutual information.
+Up to |rₜ| = 0.3, the error is about the same as the teacher's own noise, and up to 0.5 it is less than 1.5 times that noise. In the weakest bin it is below 0.1% of the joint mutual information.
 
 ### Weak Targets: Network vs Exact
 
@@ -137,7 +138,7 @@ Raw redundancy for 131 weak-target matrices (max |rₜ| ≤ 0.3), against a 2-mi
 | Estimator | MAE (bits) | Median error / I(X1,X2;T) |
 |--------|--------|--------|
 | One exact run (100,000 MC samples, as `pid_mvn`) | 3.10 × 10⁻⁵ | 0.2% |
-| Neural PID | 1.41 × 10⁻⁵ | 0.1% |
+| Neural PID | 1.13 × 10⁻⁵ | 0.1% |
 
 The network learns the noise-free value of the Monte Carlo integral, so for weak effects it is more accurate than a single exact run.
 
@@ -152,12 +153,12 @@ The training teacher matches `pid_mvn.calc_pi_mvn` (mean of 3 runs, 10 random ma
 | Scenario | Atom | True value | Atom null | Global null |
 |--------|--------|--------|--------|--------|
 | X1 informative, X2 independent | R | 0 | **0.02–0.05** | 0.30–0.73 |
-| | U2 | 0 | 0.01–0.06 | 0.00–0.02 |
+| | U2 | 0 | 0.04–0.06 | 0.00–0.02 |
 | | S | 0 | **0.04–0.08** | 0.29–0.46 |
 | | U1 | > 0 | 0.76–1.00 | 0.74–1.00 |
 | X2 a noisy copy of X1, T from X1 only | U2 | 0 | 0.01–0.05 | 0.01–0.07 |
 | | S | 0 | 0.02–0.05 | 0.05–0.09 |
-| | R | > 0 | 0.61–1.00 | 0.65–1.00 |
+| | R | > 0 | 0.61–1.00 | 0.64–1.00 |
 | All independent | R, S | 0 | 0.00–0.01 | 0.03–0.07 |
 | | U1, U2 | 0 | 0.04–0.06 | 0.04–0.06 |
 | X1, X2 independent, T from both | U1, U2 | > 0 | 0.72–1.00 | 0.56–1.00 |
@@ -258,7 +259,7 @@ The atom-specific nulls are also the same, extended to two-variable sources. For
 ### Training
 
 - **Teacher:** the corrected `Iccs_mvn` with 200,000 Monte Carlo samples. It matches `iccs_mvn_fixed.py` to within 1e-14 bits on identical random draws.
-- **Data:** 100,000 / 10,000 / 10,000 matrices (train / validation / test):
+- **Data:** 200,000 / 20,000 / 20,000 matrices (train / validation / test). Half are spanning cases, drawn and computed as for `[1, 1, 1]` (`spanning_data.py`). The other half are:
   - 30% random matrices: half from partial correlations drawn uniformly in (−0.99, 0.99) (C-vine), so every correlation reaches ±0.99, and half A·Aᵀ;
   - 50% weak targets, with strength log-uniform from 10⁻³ and cross-block singular values often near 1;
   - 20% computed from simulated data with N = 20 to 20,000, from three generators:
@@ -273,23 +274,25 @@ The atom-specific nulls are also the same, extended to two-variable sources. For
 
 ### Test performance
 
-Mean absolute error (bits) on the 10,000 held-out matrices, binned by the larger canonical source–target correlation:
+Mean absolute error (bits) on the 20,000 held-out matrices, binned by the larger canonical source–target correlation:
 
 | max ρ | n | Mean I(X1,X2;T) | Teacher SE | R | U1 | U2 | S |
 |--------|------:|--------|--------|--------|--------|--------|--------|
-| (0, 0.01] | 2,080 | 2.57 × 10⁻³ | 2.54 × 10⁻⁶ | 2.97 × 10⁻⁶ | 1.38 × 10⁻⁶ | 1.45 × 10⁻⁶ | 1.72 × 10⁻⁶ |
-| (0.01, 0.05] | 1,944 | 3.56 × 10⁻² | 2.12 × 10⁻⁵ | 3.28 × 10⁻⁵ | 1.89 × 10⁻⁵ | 1.86 × 10⁻⁵ | 1.83 × 10⁻⁵ |
-| (0.05, 0.1] | 972 | 4.13 × 10⁻² | 6.77 × 10⁻⁵ | 6.81 × 10⁻⁵ | 5.69 × 10⁻⁵ | 5.65 × 10⁻⁵ | 4.53 × 10⁻⁵ |
-| (0.1, 0.2] | 868 | 7.83 × 10⁻² | 1.41 × 10⁻⁴ | 1.54 × 10⁻⁴ | 1.31 × 10⁻⁴ | 1.31 × 10⁻⁴ | 1.08 × 10⁻⁴ |
-| (0.2, 0.3] | 549 | 1.49 × 10⁻¹ | 2.47 × 10⁻⁴ | 3.28 × 10⁻⁴ | 2.96 × 10⁻⁴ | 2.81 × 10⁻⁴ | 2.48 × 10⁻⁴ |
-| (0.3, 0.5] | 875 | 3.63 × 10⁻¹ | 3.89 × 10⁻⁴ | 6.17 × 10⁻⁴ | 5.43 × 10⁻⁴ | 5.32 × 10⁻⁴ | 4.58 × 10⁻⁴ |
-| (0.5, 1.0] | 2,712 | 1.54 | 9.75 × 10⁻⁴ | 5.12 × 10⁻³ | 4.58 × 10⁻³ | 4.61 × 10⁻³ | 4.07 × 10⁻³ |
+| (0, 0.01] | 2,345 | 2.29 × 10⁻³ | 2.33 × 10⁻⁶ | 2.52 × 10⁻⁶ | 1.28 × 10⁻⁶ | 1.23 × 10⁻⁶ | 1.39 × 10⁻⁶ |
+| (0.01, 0.05] | 2,608 | 2.69 × 10⁻² | 1.66 × 10⁻⁵ | 2.40 × 10⁻⁵ | 1.34 × 10⁻⁵ | 1.30 × 10⁻⁵ | 1.51 × 10⁻⁵ |
+| (0.05, 0.1] | 1,506 | 2.99 × 10⁻² | 4.68 × 10⁻⁵ | 5.10 × 10⁻⁵ | 4.02 × 10⁻⁵ | 4.07 × 10⁻⁵ | 3.04 × 10⁻⁵ |
+| (0.1, 0.2] | 1,753 | 5.67 × 10⁻² | 8.01 × 10⁻⁵ | 9.55 × 10⁻⁵ | 8.03 × 10⁻⁵ | 7.93 × 10⁻⁵ | 6.40 × 10⁻⁵ |
+| (0.2, 0.3] | 1,412 | 1.16 × 10⁻¹ | 1.17 × 10⁻⁴ | 1.40 × 10⁻⁴ | 1.22 × 10⁻⁴ | 1.12 × 10⁻⁴ | 9.43 × 10⁻⁵ |
+| (0.3, 0.5] | 2,620 | 2.79 × 10⁻¹ | 1.70 × 10⁻⁴ | 2.84 × 10⁻⁴ | 2.38 × 10⁻⁴ | 2.33 × 10⁻⁴ | 1.87 × 10⁻⁴ |
+| (0.5, 1.0] | 7,756 | 1.21 | 4.26 × 10⁻⁴ | 2.33 × 10⁻³ | 1.95 × 10⁻³ | 1.97 × 10⁻³ | 1.59 × 10⁻³ |
 
-- **Up to ρ = 0.5**, the error is close to the teacher's own Monte Carlo noise.
-- **Strong targets (ρ > 0.5)** have the largest errors: about 0.3% of the joint mutual information on average, with a heavier tail. The RMSE of R beyond the teacher's noise is 0.019 bits.
+- **Up to ρ = 0.5**, the error is less than twice the teacher's own noise.
+- **Strong targets (ρ > 0.5)** have the largest errors: about 0.2% of the joint mutual information on average, with a heavier tail. The RMSE of R beyond the teacher's noise is 0.011 bits.
 - **Weak targets** (max ρ ≤ 0.3, 139 matrices), raw redundancy against a 2-million-sample reference:
   - one exact run with 100,000 samples: MAE 2.8 × 10⁻⁵ bits, median error 0.9% of I(X1,X2;T);
-  - the network: MAE 6.7 × 10⁻⁵ bits, median error 0.5% of I(X1,X2;T).
+  - the network: MAE 8.9 × 10⁻⁵ bits, median error 0.4% of I(X1,X2;T).
+
+  The network is more accurate for the typical matrix, but the exact run has a lower mean error.
 - **Corrected `pid_mvn` cross-check** (mean of 3 runs, 10 random matrices): the largest difference is 2.6 × 10⁻³ bits. The run-to-run SD of `pid_mvn` itself is up to 1.3 × 10⁻³ bits.
 - **Invariance:** atoms change by at most 6 × 10⁻¹³ bits under random invertible linear maps within each source.
 
@@ -299,18 +302,18 @@ Fraction of datasets with p < 0.05, from 300 simulated datasets per cell. Each r
 
 | Scenario | Atom | True value | Atom null | Global null |
 |--------|--------|--------|--------|--------|
-| X1 informative, X2 independent | R | 0 | **0.01–0.03** | 0.29–0.93 |
-| | U2 | 0 | 0.01–0.06 | 0.00–0.03 |
-| | S | 0 | **0.03–0.05** | 0.30–0.52 |
-| | U1 | > 0 | 0.67–1.00 | 0.65–1.00 |
-| X2 a noisy copy of X1, T from X1 only | U2 | 0 | 0.04–0.05 | 0.01–0.10 |
-| | S | 0 | 0.03–0.05 | 0.04–0.10 |
-| | R | > 0 | 0.60–1.00 | 0.62–1.00 |
-| All independent | R, S | 0 | 0.00–0.01 | 0.02–0.07 |
+| X1 informative, X2 independent | R | 0 | **0.01–0.04** | 0.28–0.89 |
+| | U2 | 0 | 0.02–0.06 | 0.00–0.03 |
+| | S | 0 | **0.02–0.05** | 0.31–0.53 |
+| | U1 | > 0 | 0.66–1.00 | 0.65–1.00 |
+| X2 a noisy copy of X1, T from X1 only | U2 | 0 | 0.03–0.05 | 0.00–0.04 |
+| | S | 0 | 0.03–0.08 | 0.06–0.25 |
+| | R | > 0 | 0.60–1.00 | 0.67–1.00 |
+| All independent | R, S | 0 | 0.00–0.01 | 0.03–0.07 |
 | | U1, U2 | 0 | 0.04–0.06 | 0.04–0.06 |
-| X1, X2 independent, T from both | U1, U2 | > 0 | 0.59–1.00 | 0.43–1.00 |
+| X1, X2 independent, T from both | U1, U2 | > 0 | 0.65–1.00 | 0.49–1.00 |
 
-I also tested the global null alone, with independent targets: 27 conditions (N ∈ {30, 300, 3000}; independent, within-source-correlated and mixed sources; Gaussian and binary targets). The mean false-positive rates were 0.045 for R, 0.052 for U1, 0.051 for U2, 0.049 for S and 0.050 for I(X1,X2;T), all within 0.017–0.093. Full results are in `neural_pid_221_output/evaluation.json`.
+I also tested the global null alone, with independent targets: 27 conditions (N ∈ {30, 300, 3000}; independent, within-source-correlated and mixed sources; Gaussian and binary targets). The mean false-positive rates were 0.045 for R, 0.052 for U1, 0.051 for U2, 0.048 for S and 0.050 for I(X1,X2;T), all within 0.017–0.093. Full results are in `neural_pid_221_output/evaluation.json`.
 
 ### Speed
 
@@ -378,7 +381,7 @@ The atom-specific nulls are the same as for the other models, with these dimensi
 ### Training
 
 - **Teacher:** the corrected `Iccs_mvn` with 200,000 Monte Carlo samples. The fast canonical teacher equals the general-covariance path on the same draws to 3 × 10⁻¹⁵ bits.
-- **Data:** 100,000 / 10,000 / 10,000 matrices (train / validation / test), with the same mix as `[2, 2, 1]`:
+- **Data:** 200,000 / 20,000 / 20,000 matrices (train / validation / test). Half are spanning cases, drawn and computed as for `[1, 1, 1]` (`spanning_data.py`). The other half have the same mix as `[2, 2, 1]`:
   - 30% random 4 × 4 matrices (half C-vine with partial correlations uniform in ±0.99, half A·Aᵀ);
   - 50% weak targets, with strength log-uniform from 10⁻³ and |b| often near 1;
   - 20% computed from simulated data with N = 20 to 20,000: a three-channel EMG simulator (signal correlations uniform in ±0.99, C-vine noise correlations), and Gaussian data with binary (1–50% prevalence) or continuous targets.
@@ -388,34 +391,34 @@ The atom-specific nulls are the same as for the other models, with these dimensi
 
 ### Test performance
 
-Mean absolute error (bits) on the 10,000 held-out matrices, binned by the larger source–target correlation:
+Mean absolute error (bits) on the 20,000 held-out matrices, binned by the larger source–target correlation:
 
 | max ρ | n | Mean I(X1,X2;T) | Teacher SE | R | U1 | U2 | S |
 |--------|------:|--------|--------|--------|--------|--------|--------|
-| (0, 0.01] | 1,994 | 1.78 × 10⁻³ | 2.18 × 10⁻⁶ | 1.70 × 10⁻⁶ | 9.13 × 10⁻⁷ | 9.50 × 10⁻⁷ | 9.05 × 10⁻⁷ |
-| (0.01, 0.05] | 1,940 | 1.73 × 10⁻² | 1.74 × 10⁻⁵ | 1.78 × 10⁻⁵ | 9.89 × 10⁻⁶ | 1.28 × 10⁻⁵ | 8.13 × 10⁻⁶ |
-| (0.05, 0.1] | 928 | 2.60 × 10⁻² | 5.49 × 10⁻⁵ | 4.97 × 10⁻⁵ | 3.39 × 10⁻⁵ | 4.10 × 10⁻⁵ | 2.53 × 10⁻⁵ |
-| (0.1, 0.2] | 919 | 5.72 × 10⁻² | 1.07 × 10⁻⁴ | 1.02 × 10⁻⁴ | 6.98 × 10⁻⁵ | 8.89 × 10⁻⁵ | 5.63 × 10⁻⁵ |
-| (0.2, 0.3] | 612 | 1.13 × 10⁻¹ | 1.86 × 10⁻⁴ | 1.96 × 10⁻⁴ | 1.35 × 10⁻⁴ | 1.62 × 10⁻⁴ | 1.02 × 10⁻⁴ |
-| (0.3, 0.5] | 1,027 | 3.06 × 10⁻¹ | 3.18 × 10⁻⁴ | 3.80 × 10⁻⁴ | 2.69 × 10⁻⁴ | 3.43 × 10⁻⁴ | 2.33 × 10⁻⁴ |
-| (0.5, 1.0] | 2,580 | 1.22 | 8.14 × 10⁻⁴ | 3.16 × 10⁻³ | 2.18 × 10⁻³ | 2.97 × 10⁻³ | 1.99 × 10⁻³ |
+| (0, 0.01] | 2,277 | 1.57 × 10⁻³ | 1.96 × 10⁻⁶ | 1.34 × 10⁻⁶ | 8.37 × 10⁻⁷ | 8.62 × 10⁻⁷ | 6.67 × 10⁻⁷ |
+| (0.01, 0.05] | 2,612 | 1.32 × 10⁻² | 1.33 × 10⁻⁵ | 1.25 × 10⁻⁵ | 7.10 × 10⁻⁶ | 9.65 × 10⁻⁶ | 5.95 × 10⁻⁶ |
+| (0.05, 0.1] | 1,476 | 1.92 × 10⁻² | 3.63 × 10⁻⁵ | 3.26 × 10⁻⁵ | 2.17 × 10⁻⁵ | 2.62 × 10⁻⁵ | 1.53 × 10⁻⁵ |
+| (0.1, 0.2] | 1,838 | 4.43 × 10⁻² | 5.86 × 10⁻⁵ | 6.28 × 10⁻⁵ | 3.63 × 10⁻⁵ | 5.62 × 10⁻⁵ | 2.97 × 10⁻⁵ |
+| (0.2, 0.3] | 1,425 | 9.87 × 10⁻² | 9.15 × 10⁻⁵ | 9.74 × 10⁻⁵ | 6.63 × 10⁻⁵ | 8.05 × 10⁻⁵ | 4.94 × 10⁻⁵ |
+| (0.3, 0.5] | 2,891 | 2.41 × 10⁻¹ | 1.38 × 10⁻⁴ | 1.85 × 10⁻⁴ | 1.34 × 10⁻⁴ | 1.57 × 10⁻⁴ | 1.06 × 10⁻⁴ |
+| (0.5, 1.0] | 7,481 | 1.07 | 3.41 × 10⁻⁴ | 1.38 × 10⁻³ | 9.46 × 10⁻⁴ | 1.15 × 10⁻³ | 7.16 × 10⁻⁴ |
 
-- **Up to ρ = 0.5**, the error is at the level of the teacher's own Monte Carlo noise.
-- **Strong targets (ρ > 0.5)** have the largest errors, about 0.3% of the joint mutual information on average. The RMSE of R beyond the teacher's noise is 0.014 bits.
+- **Up to ρ = 0.3**, the error is at the level of the teacher's own noise, and up to 0.5 it is less than 1.5 times that noise.
+- **Strong targets (ρ > 0.5)** have the largest errors, about 0.1% of the joint mutual information on average. The RMSE of R beyond the teacher's noise is 0.007 bits.
 - **Weak targets** (max ρ ≤ 0.3, 133 matrices), raw redundancy against a 2-million-sample reference:
   - one exact run with 100,000 samples: MAE 4.5 × 10⁻⁵ bits, median error 0.5% of I(X1,X2;T);
-  - the network: MAE 1.4 × 10⁻⁴ bits, median error 0.2% of I(X1,X2;T).
+  - the network: MAE 4.8 × 10⁻⁵ bits, median error 0.2% of I(X1,X2;T).
 
-  The network is more accurate for the typical matrix, but the exact run has a lower mean error.
+  The network is more accurate for the typical matrix, and the mean errors are about equal.
 - **Corrected `pid_mvn` cross-check** (mean of 3 runs, 8 random matrices per order): the largest difference is 1.8 × 10⁻³ bits for `[1, 2, 1]` and 1.3 × 10⁻³ bits for `[2, 1, 1]`. The run-to-run SD of `pid_mvn` itself is up to 1.3 × 10⁻³ bits.
-- **Consistency with the `[2, 2, 1]` model:** adding an independent variable to the scalar source leaves CCS redundancy exactly unchanged. So the `[2, 2, 1]` model applied to the padded 5 × 5 matrix estimates the same quantity. On 300 random matrices, compared with a 1-million-sample reference:
+- **Consistency with the `[2, 2, 1]` model:** adding an independent variable to the scalar source leaves CCS redundancy exactly unchanged. So the `[2, 2, 1]` model applied to the padded 5 × 5 matrix estimates the same quantity. On 300 random matrices (A·Aᵀ), compared with a reference of about 1 million Sobol points:
 
   | Model | MAE (bits) | Median error / I(X1,X2;T) |
   |--------|--------|--------|
-  | `[1, 2, 1]` model | 3.1 × 10⁻³ | 0.15% |
-  | `[2, 2, 1]` model on the padded matrix | 3.3 × 10⁻³ | 0.33% |
+  | `[1, 2, 1]` model | 4.6 × 10⁻⁴ | 0.05% |
+  | `[2, 2, 1]` model on the padded matrix | 9.2 × 10⁻⁴ | 0.11% |
 
-  The two models agree to 2.5 × 10⁻³ bits on average, and by at most 0.16 bits.
+  The two models differ by 9.9 × 10⁻⁴ bits on average, and by at most 0.013 bits.
 - **Invariance:** atoms change by at most 8 × 10⁻¹³ bits under random invertible linear maps within each source.
 
 ### Null calibration
@@ -424,20 +427,20 @@ Fraction of datasets with p < 0.05, from 300 simulated datasets per cell (atom n
 
 | Scenario | Atom | True value | `[1,2,1]` atom null | `[1,2,1]` global null | `[2,1,1]` atom null | `[2,1,1]` global null |
 |--------|--------|--------|--------|--------|--------|--------|
-| X1 informative, X2 independent | R | 0 | **0.01–0.04** | 0.40–0.96 | **0.01–0.03** | 0.22–0.71 |
-| | U2 | 0 | 0.04–0.05 | 0.00–0.02 | 0.02–0.03 | 0.00–0.02 |
-| | S | 0 | **0.03–0.06** | 0.46–0.60 | **0.03–0.04** | 0.20–0.29 |
+| X1 informative, X2 independent | R | 0 | **0.01–0.04** | 0.40–0.95 | **0.01–0.04** | 0.22–0.69 |
+| | U2 | 0 | 0.02–0.05 | 0.00–0.02 | 0.02–0.05 | 0.00–0.02 |
+| | S | 0 | **0.03–0.06** | 0.45–0.60 | **0.02–0.04** | 0.20–0.29 |
 | | U1 | > 0 | 0.75–1.00 | 0.73–1.00 | 0.64–1.00 | 0.63–1.00 |
 | X2 a noisy copy of X1, T from X1 only | U2 | 0 | 0.02–0.06 | 0.00–0.05 | 0.01–0.08 | 0.00–0.09 |
-| | S | 0 | 0.04–0.05 | 0.07–0.27 | 0.02–0.03 | 0.04–0.09 |
-| | R | > 0 | 0.65–1.00 | 0.69–1.00 | 0.62–1.00 | 0.68–1.00 |
+| | S | 0 | 0.03–0.05 | 0.07–0.27 | 0.02–0.03 | 0.04–0.09 |
+| | R | > 0 | 0.65–1.00 | 0.69–1.00 | 0.63–1.00 | 0.68–1.00 |
 | All independent | R, S | 0 | 0.00–0.01 | 0.04–0.07 | 0.00–0.01 | 0.04–0.08 |
 | | U1, U2 | 0 | 0.04–0.08 | 0.03–0.07 | 0.02–0.06 | 0.02–0.07 |
-| X1, X2 independent, T from both | U1, U2 | > 0 | 0.63–1.00 | 0.49–1.00 | 0.58–1.00 | 0.39–1.00 |
+| X1, X2 independent, T from both | U1, U2 | > 0 | 0.64–1.00 | 0.49–1.00 | 0.58–1.00 | 0.39–1.00 |
 
 The sampling SD for 300 datasets is about 0.013, so the few rates of 0.08 are within what is expected for a nominal 0.05. `null_calibration_121.py 121` (or `211`) reproduces the table.
 
-With independent targets, I also tested the global null alone over 27 conditions: N ∈ {30, 300, 3000}; independent, within-source-correlated and mixed sources; Gaussian and binary targets. The mean false-positive rates were 0.045 for R, 0.050 for U1, 0.048 for U2, 0.049 for S and 0.050 for I(X1,X2;T), all within 0.013–0.080. Full results are in `neural_pid_121_output/evaluation.json`.
+With independent targets, I also tested the global null alone over 27 conditions: N ∈ {30, 300, 3000}; independent, within-source-correlated and mixed sources; Gaussian and binary targets. The mean false-positive rates were 0.045 for R, 0.051 for U1, 0.048 for U2, 0.048 for S and 0.050 for I(X1,X2;T), all within 0.013–0.080. Full results are in `neural_pid_121_output/evaluation.json`.
 
 ### Speed
 
@@ -498,7 +501,7 @@ One network serves both source orders, because CCS redundancy is symmetric in th
 - **Coverage of signal and noise correlations:** in whitened coordinates a system is three free pairs of numbers: the canonical correlations of X1 with Y, the correlations of x2 with Y (signal), and the partial correlations of x2 with X1 given Y (noise). `spanning_cases` in `teacher_212.py` draws them independently, in every direction, with strengths up to 0.99 (half uniform, half log-uniform from 0.001).
 - **Data:** 350,000 / 25,000 / 25,000 matrices (train / validation / test):
   - 200,000 / 10,000 / 10,000 spanning cases;
-  - 100,000 / 10,000 / 10,000 matrices of the `[2, 2, 1]` data, with either 2-variable node as the target;
+  - 100,000 / 10,000 / 10,000 matrices of the `[2, 2, 1]` data (without its spanning cases), with either 2-variable node as the target;
   - 50,000 / 5,000 / 5,000 cases with a weak scalar source.
 - **Teacher:** the `Iccs_mvn` estimator averaged over 131,072 scrambled Sobol points instead of random draws.
 - **Network, loss and optimiser:** as for `[2, 2, 1]`: 4 × 128 GELU MLP in float64, AdamW with a cosine schedule, gradient clipping, 300 epochs. The loss weights are constant, because the Sobol teacher's error is far below the 0.05 floor in those weights.
@@ -575,23 +578,24 @@ See `example_212.py` for a runnable script.
 | `neural_pid_output/model_metadata.json` | Model description |
 | `neural_pid_output/evaluation.json` | All test results above |
 | `neural_pid_output/training_history.npy` | Train / validation loss per epoch |
-| `neural_pid_output/{train,validation,test}.npz` | Training data: r₁₂, r₁ₜ, r₂ₜ, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator |
+| `neural_pid_output/{train,validation,test}.npz` | Training data: r₁₂, r₁ₜ, r₂ₜ, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator (3 = spanning case) |
 | `neural_pid_221.py` | `[2, 2, 1]` inference: `NeuralPID221Estimator`, `correlation_from_data` (NumPy/SciPy only) |
 | `example_221.py` | Runnable `[2, 2, 1]` examples |
 | `train_neural_pid_221.py` | `[2, 2, 1]` data generation, training and evaluation |
 | `iccs_mvn_fixed.py` | `pid_mvn` port with the multivariate indexing fix (the reference for the multivariate teachers) |
 | `neural_pid_221_output/redundancy_net_221.npz` | `[2, 2, 1]` weights (NumPy); `redundancy_net_221.pt` is the same weights for PyTorch |
 | `neural_pid_221_output/model_metadata.json`, `evaluation.json`, `training_history.npy` | `[2, 2, 1]` model description, test results, loss history |
-| `neural_pid_221_output/{train,validation,test}.npz` | `[2, 2, 1]` training data: ρ1, ρ2, B₀₀, B₀₁, B₁₀, B₁₁, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator |
+| `neural_pid_221_output/{train,validation,test}.npz` | `[2, 2, 1]` training data: ρ1, ρ2, B₀₀, B₀₁, B₁₀, B₁₁, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator (3 = spanning case) |
 | `neural_pid_121.py` | `[1, 2, 1]` and `[2, 1, 1]` inference: `NeuralPID121Estimator`, `NeuralPID211Estimator`, `correlation_from_data` (NumPy/SciPy only) |
 | `example_121.py` | Runnable `[1, 2, 1]` and `[2, 1, 1]` examples |
 | `train_neural_pid_121.py` | `[1, 2, 1]` data generation, training and evaluation |
 | `null_calibration_121.py` | Atom-null calibration for `[1, 2, 1]` or `[2, 1, 1]` |
 | `neural_pid_121_output/redundancy_net_121.npz` | `[1, 2, 1]` / `[2, 1, 1]` weights (NumPy); `redundancy_net_121.pt` is the same weights for PyTorch |
 | `neural_pid_121_output/model_metadata.json`, `evaluation.json`, `training_history.npy` | Model description, test results, loss history |
-| `neural_pid_121_output/{train,validation,test}.npz` | Training data: ρ1, ρ2, b0, b1, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator |
+| `neural_pid_121_output/{train,validation,test}.npz` | Training data: ρ1, ρ2, b0, b1, teacher redundancy, its MC SE, I(X1;T), I(X2;T), I(X1,X2;T), generator (3 = spanning case) |
 | `neural_pid_212.py` | `[2, 1, 2]` and `[1, 2, 2]` inference: `NeuralPID212Estimator`, `NeuralPID122Estimator`, `correlation_from_data` (also needs `neural_pid_221.py`) |
 | `example_212.py`, `evaluate_212.py` | Runnable examples; all `[2, 1, 2]` tests above |
+| `spanning_data.py` | Spanning cases added to the training data of the `[1, 1, 1]`, `[1, 2, 1]` and `[2, 2, 1]` models (uses `teacher_212.py`) |
 | `teacher_212.py`, `train_neural_pid_212.py` | `[2, 1, 2]` teacher and case generation (needs numba and joblib); training |
 | `neural_pid_212_output/` | Weights (`redundancy_net_212.npz` for NumPy, `redundancy_net_212.pt` for PyTorch), model description, test results, loss history, and `{train,validation,test}.npz`: ρ_Y, ρ_1, B₀₀, B₀₁, B₁₀, B₁₁, teacher redundancy |
 
@@ -614,7 +618,7 @@ Inference:
 - SciPy
 - [GCMI](https://github.com/robince/gcmi) (for `correlation_from_data`)
 
-Training additionally needs PyTorch, and optionally joblib (parallel data generation) and [PyPID_mvn](https://github.com/AlessandroCorsini/PyPID_mvn) (teacher cross-check).
+Training additionally needs PyTorch, numba and joblib, and optionally [PyPID_mvn](https://github.com/AlessandroCorsini/PyPID_mvn) (teacher cross-check).
 
 Install with:
 
